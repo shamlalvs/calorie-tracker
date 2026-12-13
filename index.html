@@ -318,8 +318,6 @@ details.mg>summary{font-weight:600;cursor:pointer;padding:8px 0;color:var(--hot)
 </div>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="config.js"></script>
 <script>
 /* Approximate values per serving: [name, serving, kcal, protein g, carbs g, fat g, fibre g] */
 window.CT_FOODS=[
@@ -445,74 +443,34 @@ window.CT_FOODS=[
 ["French fries","medium",365,4,48,17,4]
 ];
 
-/* Full website: Supabase login, database and file storage; Claude through /api/claude. */
+/* Device-only storage: everything lives in this browser's IndexedDB. */
 window.CT_BACKEND=(()=>{
-const C=window.CT_CONFIG||{};
-let sb=null,user=null;
-const T='entries';
-
-function gate(){return new Promise(resolve=>{
- const w=document.createElement('div');w.id='auth';
- w.innerHTML=`<style>
-#auth{position:fixed;inset:0;z-index:50;background:var(--bg);overflow:auto;display:grid;place-items:center;padding:24px 16px}
-#auth form{width:100%;max-width:380px;display:grid;gap:12px}
-#auth h2{margin:0;font-size:38px}#auth h2 span{color:var(--hot)}
-#auth .sw{background:none;color:var(--hot);padding:0;min-height:36px}
-</style>
-<form novalidate><h2>Calorie <span>tracker</span></h2><p class="mut" id="aMsg">Sign in to see your plan and logs on any device.</p>
-<div><label for="aEmail">Email</label><input id="aEmail" type="email" autocomplete="email" required></div>
-<div><label for="aPass">Password</label><input id="aPass" type="password" autocomplete="current-password" minlength="6" required></div>
-<button id="aGo" type="submit">Sign in</button><button class="sw" id="aSw" type="button">New here? Create an account</button></form>`;
- document.body.appendChild(w);
- let mode='in';const $=id=>document.getElementById(id),msg=t=>{$('aMsg').textContent=t};
- $('aSw').onclick=()=>{mode=mode=='in'?'up':'in';$('aGo').textContent=mode=='in'?'Sign in':'Create account';$('aSw').textContent=mode=='in'?'New here? Create an account':'Have an account? Sign in';$('aPass').autocomplete=mode=='in'?'current-password':'new-password'};
- w.querySelector('form').onsubmit=async ev=>{ev.preventDefault();
-  const email=$('aEmail').value.trim(),password=$('aPass').value;
-  if(!email||password.length<6){msg('Enter your email and a password of at least 6 characters.');return}
-  $('aGo').disabled=true;msg(mode=='in'?'Signing in…':'Creating your account…');
-  const r=mode=='in'?await sb.auth.signInWithPassword({email,password}):await sb.auth.signUp({email,password});
-  $('aGo').disabled=false;
-  if(r.error){msg(r.error.message);return}
-  if(!r.data.session){msg('Check your email and tap the confirmation link, then sign in here.');mode='up';$('aSw').click();return}
-  user=r.data.session.user;w.remove();resolve()}})}
-
-async function token(){const{data}=await sb.auth.getSession();return data.session?.access_token||''}
-async function toPart(b){
- if(b.type==='application/pdf'){if(b.size>3e6)throw new Error('PDF too large');return{type:b.type,data:await b64(b)}}
- const bmp=await createImageBitmap(b),k=Math.min(1,1280/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');
- c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
- return{type:'image/jpeg',data:c.toDataURL('image/jpeg',.85).split(',')[1]}}
-const b64=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(b)});
-async function ask(prompt,x){
- const parts=x?.images?await Promise.all(x.images.map(toPart)):[];
- const r=await fetch('/api/claude',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+await token()},body:JSON.stringify({prompt,files:parts})});
- const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'Claude request failed'),{code:r.status==429?'rate_limited':'error'});return j.text||''}
-const ai={photo:true,pdf:true,text:ask,json:async(p,x)=>{const t=await ask(p,x),m=t.match(/\{[\s\S]*\}/);if(!m)throw new Error('No JSON');return JSON.parse(m[0])}};
+let dbp=null;const urls={};
+function open(){return dbp||(dbp=new Promise((res,rej)=>{const r=indexedDB.open('calorie_tracker',1);
+ r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('kv');d.createObjectStore('files');d.createObjectStore('log',{keyPath:'id'}).createIndex('date','date')};
+ r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))}
+async function run(store,mode,fn){const d=await open();return new Promise((res,rej)=>{const t=d.transaction(store,mode);let q;try{q=fn(t.objectStore(store))}catch(e){rej(e);return}
+ t.oncomplete=()=>res(q&&'result'in q?q.result:undefined);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)})}
 const files={
- upload:async f=>{const path=`${user.id}/${Date.now()}-${f.name.replace(/[^\w.-]+/g,'_').slice(-60)}`;
-  const{error}=await sb.storage.from('plans').upload(path,f,{contentType:f.type});if(error)throw error;return{id:path,type:f.type}},
- del:async id=>{await sb.storage.from('plans').remove([id])},
- url:async id=>{const{data,error}=await sb.storage.from('plans').createSignedUrl(id,3600);if(error)throw error;return data.signedUrl},
- blob:async id=>{const{data,error}=await sb.storage.from('plans').download(id);if(error)throw error;return data}};
-const chk=({data,error})=>{if(error)throw error;return data};
-
+ upload:async f=>{const id='plan-'+Date.now();await run('files','readwrite',s=>s.put(f,id));return{id,type:f.type}},
+ del:id=>{if(urls[id]){URL.revokeObjectURL(urls[id]);delete urls[id]}return run('files','readwrite',s=>s.delete(id))},
+ blob:id=>run('files','readonly',s=>s.get(id)),
+ url:async id=>{if(!urls[id]){const b=await run('files','readonly',s=>s.get(id));if(!b)throw new Error('missing');urls[id]=URL.createObjectURL(b)}return urls[id]}};
 return{
- async init(){
-  if(!window.supabase||!C.supabaseUrl||!C.supabaseAnonKey)throw new Error('Missing config.js settings');
-  sb=window.supabase.createClient(C.supabaseUrl,C.supabaseAnonKey);
-  const{data}=await sb.auth.getSession();user=data.session?.user||null;
-  if(!user)await gate();
-  sb.auth.onAuthStateChange((ev)=>{if(ev==='SIGNED_OUT')location.reload()});
-  const hb=document.querySelector('header .in'),b=document.createElement('button');
-  b.textContent='Sign out';b.style.cssText='background:rgba(0,0,0,.2);color:#fff;min-height:36px;font-size:13px;margin-top:8px';
-  b.onclick=()=>sb.auth.signOut();hb.appendChild(b);
-  return{ai,files,msg:''}},
- async loadProfile(){const d=chk(await sb.from('profiles').select('data').eq('user_id',user.id).maybeSingle());return d?.data||null},
- async saveProfile(p){chk(await sb.from('profiles').upsert({user_id:user.id,data:p,updated_at:new Date().toISOString()}))},
- watch(date,cb,err){sb.from(T).select('data').eq('user_id',user.id).eq('date',date).then(r=>{if(r.error)err(r.error);else cb(r.data.map(x=>x.data))},err);return null},
- async put(e){chk(await sb.from(T).upsert({id:e.id,user_id:user.id,date:e.date,data:e}))},
- async del(id){chk(await sb.from(T).delete().eq('id',id).eq('user_id',user.id))},
- async range(a,b){const out=[];for(let i=0;;i+=1000){const d=chk(await sb.from(T).select('data').eq('user_id',user.id).gte('date',a).lte('date',b).range(i,i+999));out.push(...d.map(x=>x.data));if(d.length<1000)return out}}
+ async init(){await open();try{navigator.storage?.persist?.()}catch(e){}return{ai:null,files,msg:'',filesMsg:''}},
+ loadProfile:()=>run('kv','readonly',s=>s.get('profile')).then(v=>v||null),
+ saveProfile:p=>run('kv','readwrite',s=>s.put(p,'profile')),
+ watch(date,cb,err){run('log','readonly',s=>s.index('date').getAll(date)).then(cb,err);return null},
+ put:e=>run('log','readwrite',s=>s.put(e)),
+ del:id=>run('log','readwrite',s=>s.delete(id)),
+ range:(a,b)=>run('log','readonly',s=>s.index('date').getAll(IDBKeyRange.bound(a,b))),
+ async exportData(){const[prof,log]=await Promise.all([run('kv','readonly',s=>s.get('profile')),run('log','readonly',s=>s.getAll())]);
+  const p=prof?{...prof,plan:null}:null;return JSON.stringify({app:'calorie-tracker',v:1,exported:new Date().toISOString(),profile:p,log})},
+ async importData(txt){const d=JSON.parse(txt);if(!d||d.app!=='calorie-tracker'||!Array.isArray(d.log))throw new Error('bad file');
+  const cur=await run('kv','readonly',s=>s.get('profile'));
+  if(d.profile)await run('kv','readwrite',s=>s.put({...d.profile,plan:cur?.plan||null},'profile'));
+  const ok=d.log.filter(e=>e&&typeof e.id=='string'&&typeof e.date=='string');
+  await run('log','readwrite',s=>{let q;for(const e of ok)q=s.put(e);return q});return ok.length}
 }})();
 </script>
 <script>
