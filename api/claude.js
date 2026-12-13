@@ -1,11 +1,13 @@
 // Vercel serverless function: checks the Supabase login, then asks Claude.
-// Needs these Environment Variables in Vercel: ANTHROPIC_API_KEY, SUPABASE_URL, SUPABASE_ANON_KEY
-// Optional: CLAUDE_MODEL (default claude-haiku-5-5)
+// Needs one Environment Variable in Vercel: ANTHROPIC_API_KEY
+// Optional: CLAUDE_MODEL (default claude-haiku-5-5). Supabase values default to the public ones in config.js.
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
-  const { ANTHROPIC_API_KEY, SUPABASE_URL, SUPABASE_ANON_KEY, CLAUDE_MODEL } = process.env;
+  const { ANTHROPIC_API_KEY, CLAUDE_MODEL } = process.env;
+  const SUPABASE_URL = process.env.SUPABASE_URL || 'https://eyumaytsdcpmlijtsrxx.supabase.co';
+  const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV5dW1heXRzZGNwbWxpanRzcnh4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxMzMyODEsImV4cCI6MjExMjcwOTI4MX0.qpwKk_Vhovqegt9kkEGDgOZB00POt_8PGFFV_--uXyc';
   if (!ANTHROPIC_API_KEY || !SUPABASE_URL || !SUPABASE_ANON_KEY)
-    return res.status(500).json({ error: 'Server is missing its settings (environment variables).' });
+    return res.status(500).json({ error: 'Add ANTHROPIC_API_KEY in Vercel → Settings → Environment Variables, then redeploy.' });
 
   // Only signed-in users of your site can use your Claude credits.
   const auth = req.headers.authorization || '';
