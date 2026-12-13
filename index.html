@@ -163,6 +163,21 @@ details.mic summary{padding:12px 0;font-weight:600;cursor:pointer}
 .empty{color:var(--mut);font-size:14px;margin:0 0 10px}
 </style>
 <h2>Food</h2>
+<style>
+.meal{border:1.5px solid var(--line);border-radius:16px;padding:10px;margin-bottom:12px}
+.meal.open{border-color:var(--hot);border-style:dashed}
+.mh{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding:2px 4px 8px}
+.mh h3{margin:0;font-size:24px;flex:1}
+.mh .num{font-size:24px}
+.mh .st{font-size:13px;color:var(--mut)}
+.mh .st.on{color:var(--hot);font-weight:600}
+.mt{display:flex;flex-wrap:wrap;gap:6px;padding:0 4px 8px;font-size:13px;color:var(--mut)}
+.meal .ent{margin-bottom:8px}.meal .ent:last-child{margin-bottom:0}
+.mi summary{cursor:pointer;color:var(--mut);font-size:14px;padding:2px 4px 8px}
+.mh button{min-height:34px;padding:0 10px;font-size:13px}
+#mealDone{width:100%;margin-top:10px;background:var(--hot);color:#fff}
+#mealTag{font-weight:600;color:var(--hot)}
+</style>
 <div id="foods"></div>
 <style>
 .sug{display:grid;gap:4px;margin-top:6px}
@@ -177,7 +192,7 @@ details.mic summary{padding:12px 0;font-weight:600;cursor:pointer}
 <input id="fsearch" placeholder="Search e.g. puttu, chapati, egg" autocomplete="off">
 <div class="sug" id="fsug"></div>
 <div id="fqrow" hidden><span id="fsel"></span><label for="fqty">Servings</label><input id="fqty" type="number" inputmode="decimal" value="1" step="0.5" min="0.25"></div>
-<label for="ftext" style="margin-top:12px">Next food</label>
+<label for="ftext" style="margin-top:12px">Next food · <span id="mealTag">Meal 1</span></label>
 <textarea id="ftext" rows="2" placeholder="e.g. 3 egg omelette and 2 chapati"></textarea>
 <div class="row"><label class="btn ghost" for="fphoto" id="fphl">Photo</label><input type="file" id="fphoto" accept="image/*" hidden><span class="pn" id="fpname"></span><button class="go" id="fadd">Add food</button></div>
 <div class="efrm" id="fman" hidden>
@@ -189,6 +204,7 @@ details.mic summary{padding:12px 0;font-weight:600;cursor:pointer}
 </div>
 <p class="mut" id="fstat"></p>
 <button class="link" id="fmanbtn" type="button">Enter numbers myself</button>
+<button id="mealDone" type="button" hidden>Complete meal</button>
 </div>
 
 <style>
@@ -562,7 +578,8 @@ const FF=[['kcal','kcal'],['p','Protein g'],['c','Carbs g'],['f','Fat g'],['fib'
 function foodCard(e){
  const n=e.n||{},ed=editId==e.id;
  if(ed){const v=editN||n;return`<article class="ent" data-id="${esc(e.id)}"><div class="efrm">
- <div class="w2"><label>Food</label><input data-f="name" value="${esc(e.name)}"></div><div><label>Time</label><input data-f="time" type="time" value="${hm(e.t)}"></div>
+ <div class="w3"><label>Food</label><input data-f="name" value="${esc(e.name)}"></div><div><label>Time</label><input data-f="time" type="time" value="${hm(e.t)}"></div>
+ <div><label>Meal</label><select data-f="meal">${Array.from({length:Math.max(openMeal(),+e.meal||1)},(_,i)=>`<option value="${i+1}"${i+1==(+e.meal||0)?' selected':''}>Meal ${i+1}</option>`).join('')}</select></div><div></div>
  ${FF.map(([k,l])=>`<div><label>${l}</label><input data-k="${k}" type="number" inputmode="decimal" value="${esc(r1(v[k]))}"></div>`).join('')}</div>
  ${AI?'<div class="acts"><button class="ghost re">Re-estimate from food name</button></div><p class="mut rs"></p>':''}${btns(1)}</article>`}
  return`<article class="ent" data-id="${esc(e.id)}"><div class="et"><span class="tm">${hm(e.t)}</span><span class="nm">${esc(e.name)}</span><b class="num kc">${fmt(n.kcal)}</b><small>kcal</small></div>
@@ -581,10 +598,29 @@ function actCard(e){
  const name=i.legacy?esc(e.name):i.T.l;
  return`<article class="ent" data-id="${esc(e.id)}"><div class="et"><i class="dot" style="background:${i.T.col}"></i><span class="nm">${name}<br><span class="mut">${i.legacy?hm(e.t):hm(i.s)+'–'+(e.end?hm(i.en):'now')+' · '+dur(i.min)}</span></span><b class="num kc">${fmt(i.total)}</b><small>kcal</small></div>
  ${e.note?`<p class="mut">${esc(e.note)}</p>`:''}${btns(0)}</article>`}
+/* meals */
+const marks=()=>entries.filter(e=>e.kind=='mealmark');
+function openMeal(){const f=entries.filter(e=>e.kind=='food'),mi=Math.max(0,...f.map(e=>+e.meal||0)),mm=Math.max(0,...marks().map(m=>+m.meal||0)),top=Math.max(mi,mm);
+ if(!top)return 1;return marks().some(m=>m.meal==top)?top+1:top}
+function mealTot(list){const t={kcal:0,p:0,c:0,f:0,fib:0};for(const e of list)for(const k in t)t[k]+=+(e.n?.[k])||0;return t}
+function renderMeals(f){
+ const om=openMeal(),groups={};for(const e of f)(groups[+e.meal||0]=groups[+e.meal||0]||[]).push(e);
+ const keys=Object.keys(groups).map(Number).sort((a,b)=>a-b),mk=marks(),lastDone=Math.max(0,...mk.map(m=>+m.meal||0));
+ $('mealTag').textContent='Meal '+om;
+ const openItems=groups[om]||[];$('mealDone').hidden=!openItems.length;$('mealDone').textContent=`Complete Meal ${om} · ${fmt(mealTot(openItems).kcal)} kcal`;
+ if(!keys.length)return'<p class="empty">Nothing logged yet for this day.</p>';
+ return keys.map(k=>{const items=groups[k],t=mealTot(items),done=mk.find(m=>m.meal==k),open=k==om;
+  const title=k?'Meal '+k:'Earlier food',st=k?(done?'Done '+hm(done.t):open?'Open':''):'';
+  return`<section class="meal${open?' open':''}"><div class="mh"><h3>${title}</h3><b class="num">${fmt(t.kcal)}</b><span class="mut">kcal</span>${st?`<span class="st${open?' on':''}">${st}</span>`:''}${done&&k==lastDone&&!groups[k+1]?`<button class="ghost" data-reopen="${esc(done.id)}">Reopen</button>`:''}</div>
+  <div class="mt"><span>P ${r1(t.p)} g</span><span>C ${r1(t.c)} g</span><span>F ${r1(t.f)} g</span><span>Fibre ${r1(t.fib)} g</span></div>${done&&!editId?`<details class="mi"><summary>Show ${items.length} item${items.length>1?'s':''}</summary>${items.map(foodCard).join('')}</details>`:items.map(foodCard).join('')}</section>`}).join('')}
+$('mealDone').addEventListener('click',()=>{const om=openMeal(),items=entries.filter(e=>e.kind=='food'&&(+e.meal||0)==om);if(!items.length)return;
+ const t=mealTot(items);put({id:nid(),kind:'mealmark',date:cur,meal:om,t:stamp()});
+ $('fstat').textContent=`Meal ${om} saved: ${fmt(t.kcal)} kcal · P ${r1(t.p)} g · C ${r1(t.c)} g · F ${r1(t.f)} g. Next food goes into Meal ${om+1}.`});
+$('foods').addEventListener('click',ev=>{const b=ev.target.closest('[data-reopen]');if(b)del(b.dataset.reopen)});
 function renderList(){
  if(editId&&!entries.some(e=>e.id==editId))editId=null;
  const f=entries.filter(e=>e.kind=='food').sort((a,b)=>a.t-b.t),a=entries.filter(e=>e.kind=='act').sort((x,y)=>(x.start??x.t)-(y.start??y.t));
- $('foods').innerHTML=f.length?f.map(foodCard).join(''):'<p class="empty">Nothing logged yet for this day.</p>';
+ $('foods').innerHTML=renderMeals(f);
  $('acts').innerHTML=a.length?a.map(actCard).join(''):'<p class="empty">No activities logged for this day.</p>';
 }
 function renderActs(){
@@ -637,7 +673,7 @@ function onList(ev){
  else if(c.contains('ed')){editId=e.id;editN=null;renderList()}
  else if(c.contains('cx')){editId=null;editN=null;renderList()}
  else if(c.contains('dup')){const ne=JSON.parse(JSON.stringify(e));ne.id=nid();ne.date=cur;
-  if(e.kind=='act'&&e.type){const len=(e.end??Date.now())-e.start,n=stamp();ne.end=n;ne.start=n-len;ne.t=ne.start}else ne.t=stamp();put(ne)}
+  if(e.kind=='act'&&e.type){const len=(e.end??Date.now())-e.start,n=stamp();ne.end=n;ne.start=n-len;ne.t=ne.start}else{ne.t=stamp();if(e.kind=='food')ne.meal=openMeal()}put(ne)}
  else if(c.contains('re')){const nm=art.querySelector('[data-f=name]').value.trim();if(nm)reEst(art,nm)}
  else if(c.contains('sv')){
   const g=f=>art.querySelector(`[data-f=${f}]`)?.value,ne=JSON.parse(JSON.stringify(e));
@@ -648,7 +684,7 @@ function onList(ev){
     if(g('to')){let en=at(e.date,g('to'));if(en<=ne.start)en+=864e5;ne.end=en;if(prof.run?.id==e.id){prof.run=null;saveProfile()}}
     else if(prof.run?.id==e.id){prof.run.start=ne.start;prof.run.type=ne.type;saveProfile()}
     ne.t=ne.start}}
-  else{ne.name=g('name')||e.name;if(g('time'))ne.t=at(e.date,g('time'));ne.n={...(e.n||{}),...(editN||{})};
+  else{ne.name=g('name')||e.name;if(g('time'))ne.t=at(e.date,g('time'));if(g('meal'))ne.meal=+g('meal');ne.n={...(e.n||{}),...(editN||{})};
    art.querySelectorAll('[data-k]').forEach(i=>{ne.n[i.dataset.k]=num(i.value)});if(editN)ne.note='';}
   editId=null;editN=null;put(ne);renderList()}}
 for(const id of['foods','acts'])$(id).addEventListener('click',onList);
@@ -664,11 +700,11 @@ $('fadd').addEventListener('click',async()=>{
  const t=stamp();
  if(!$('fman').hidden||!AI){
   const n={};for(const k of NK)n[k]=0;n.kcal=num($('mk').value);n.p=num($('mp').value);n.c=num($('mc').value);n.f=num($('mf').value);n.fib=num($('mfb').value);
-  put({id:nid(),kind:'food',date:cur,t,name:text||'Food',note:'',n});resetFood();return}
+  put({id:nid(),kind:'food',date:cur,t,meal:openMeal(),name:text||'Food',note:'',n});resetFood();return}
  $('fadd').disabled=true;$('fstat').textContent='Working out the nutrition…';
  try{const o={};if(photo)o.images=[photo];
   const r=await AI.json(foodQ(text,!!photo),o);const n={};for(const k of NK)n[k]=num(r?.[k]);
-  put({id:nid(),kind:'food',date:cur,t,name:String(r?.name||text||'Food').slice(0,80),note:String(r?.note||'').slice(0,120),n});resetFood();
+  put({id:nid(),kind:'food',date:cur,t,meal:openMeal(),name:String(r?.name||text||'Food').slice(0,80),note:String(r?.note||'').slice(0,120),n});resetFood();
  }catch(err){$('fstat').textContent=err?.code=='rate_limited'?'Too many requests just now. Wait a minute, or enter the numbers yourself.':'Could not estimate that. Try again, or enter the numbers yourself.'}
  $('fadd').disabled=false});
 function resetFood(){fSel=null;$('fqrow').hidden=true;if(AI){$('fman').hidden=true;$('fmanbtn').textContent='Enter numbers myself'}$('ftext').value='';$('fphoto').value='';$('fpname').textContent='';for(const i of['mk','mp','mc','mf','mfb'])$(i).value='';$('fstat').textContent='Added. Log your next food here.'}
@@ -865,7 +901,7 @@ async function boot(){
  if(!AI){$('fman').hidden=false;$('fmanbtn').hidden=true}
  note(r.msg||'');
  try{const p=await B.loadProfile();if(p)prof={...DEF,...p}}catch(e){note('Could not load your plan.')}
- if(B.exportData)$('bk').hidden=false;
+ if(B.exportData){$('bk').hidden=false;if(B.backupNote)$('bk').querySelector('p').textContent=B.backupNote()}
  fillForm();renderPlan();renderPlanFile();$('pdet').open=!calc(prof);setDay(today());setTimeout(renderHist,1200);
 }
 fillForm();renderPlan();render();renderPlanFile();
